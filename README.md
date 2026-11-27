@@ -25,7 +25,7 @@ lives inside layerling, so you can update layerling whenever you like and your e
   - [Updating](#updating)
     - [From layerling](#from-layerling)
     - [From a terminal](#from-a-terminal)
-    - [If the patch doesn't apply](#if-the-patch-doesnt-apply)
+    - [If a hook can't be placed](#if-a-hook-cant-be-placed)
   - [Writing an extension](#writing-an-extension)
     - [1. Make a folder](#1-make-a-folder)
     - [2. Describe it in extension.json](#2-describe-it-in-extensionjson)
@@ -122,11 +122,10 @@ layerling-extensions/
 ├── core/                    layerling itself, made by update.sh (git-ignored; don't edit, it is reset on update)
 ├── overlay/                 the extension host: new files copied into core/
 ├── updater/                 the small service behind the Updates button
-├── patches/
-│   └── extension-hooks.patch   the hooks: 26 lines in 9 layerling files
 ├── scripts/
 │   ├── update.sh            get layerling, add the host, build and start
-│   └── apply.sh             add the host to any layerling checkout
+│   ├── apply.sh             add the host to any layerling checkout
+│   └── hooks.mjs            the hooks: a few lines in 9 layerling files
 └── docker/
     ├── compose.yml
     └── .env                 your settings, written by update.sh (git-ignored)
@@ -215,20 +214,23 @@ is remembered, and the Updates button keeps to it until you run `LAYERLING_REF=m
 If you changed files of this repo (other than your own extensions), the pull stops rather than overwrite them. Commit
 or stash them, or skip the pull with `scripts/update.sh --no-self-update`.
 
-### If the patch doesn't apply
+### If a hook can't be placed
 
-layerling changes often. Each hook is one or two lines, so the patch usually applies as is, or with a 3-way merge that
-the script tries by itself. If layerling has moved code too far, the script stops with conflict markers left in
-`core/`. Then:
+The host joins layerling through a few lines in nine of its files (the [hook points](#hook-points)).
+`scripts/hooks.mjs` adds them, finding each place by what is written there (a tag, a line, a function's signature)
+rather than by line numbers. So layerling can move code, add imports and change the lines around a hook, and updates
+keep working.
 
-1. Open the files it names. The [hook points table](#hook-points) shows what each hook should look like.
-2. Fix them, then save the result as the new patch:
-   ```bash
-   cd core && git diff > ../patches/extension-hooks.patch && cd ..
-   ```
-3. Build: `docker compose -f docker/compose.yml up -d --build`.
+If layerling removes or rewrites one of those places, the update stops before changing anything, layerling keeps
+running the version it had, and the output names the hook and the file:
 
-Or pin the last version that worked (`LAYERLING_REF=...`) and open an issue here.
+```
+  ✗ components/workplane/ShapeInspector.tsx: can't find the place for <ExtensionShapeOptions /> at the top of the inspector's cards
+```
+
+Then pin the last layerling that worked (`LAYERLING_REF=v1.x.y scripts/update.sh`) and open an issue here with the
+layerling version and that output. To fix it yourself, change the pattern for that hook in `scripts/hooks.mjs` and run
+`scripts/update.sh` again.
 
 ## Writing an extension
 
@@ -553,11 +555,13 @@ as .lyl files from the old layerling and open them in this one, or copy them int
 
 **Fedora: permission denied reading the folders.** The mounts carry `:z` for SELinux. If you changed them, add it back.
 
-**The patch no longer applies.** See [If the patch doesn't apply](#if-the-patch-doesnt-apply).
+**An update stops at "Adding the extension host" with "can't find the place for …".** layerling changed where a hook
+goes. See [If a hook can't be placed](#if-a-hook-cant-be-placed).
 
 ## How it works
 
-- `scripts/update.sh` clones layerling into `core/`, copies `overlay/` in, applies the hook patch and builds the image.
+- `scripts/update.sh` clones layerling into `core/`, copies `overlay/` in, adds the hooks (`scripts/hooks.mjs`) and
+  builds the image.
 - A server route, `/api/extensions`, lists the folders in `LAYERLING_EXTENSIONS_DIR` and saves settings to
   `LAYERLING_EXTENSION_DATA_DIR`. Files are served from `/api/extensions/files/<id>/...`.
 - `ExtensionHost`, mounted once in the layout, fetches that list and loads each extension's `main` with `import()`.
@@ -571,7 +575,8 @@ as .lyl files from the old layerling and open them in this one, or copy them int
 
 ### Hook points
 
-These are the only changes to layerling's own files. Everything else is new files under `overlay/`.
+These are the only changes to layerling's own files, made by `scripts/hooks.mjs`. Everything else is new files under
+`overlay/`.
 
 | File (under `apps/web/src/`) | Hook |
 |---|---|
